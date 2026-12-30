@@ -1,0 +1,364 @@
+{
+  "id": "busesDecision001",
+  "name": "Buses 2 · Decisión del operador",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Aprobar o corregir\nEl aviso enlaza a este formulario con el plan ya indicado. La propuesta se conserva junto a la decisión final, para poder comparar ambas. Una corrección no puede superar la flota disponible.",
+        "width": 1560,
+        "height": 600,
+        "color": 3
+      },
+      "id": "854b6637-d32a-5598-a3d4-9eb6482cc598",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "basicAuth",
+        "formTitle": "Decidir plan de buses",
+        "formDescription": "Aprueba la propuesta o corrige las horas que haga falta. Lo que no corrijas queda como se propuso.",
+        "responseMode": "lastNode",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "plan_id",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Aprobar la propuesta"
+                  },
+                  {
+                    "option": "Corregir"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "correcciones",
+              "fieldType": "textarea",
+              "placeholder": "Una por línea: ruta hora buses. Ejemplo: R1 7 9"
+            },
+            {
+              "fieldLabel": "operador",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "comentario"
+            }
+          ]
+        },
+        "options": {
+          "path": "decidir-plan",
+          "appendAttribution": false,
+          "buttonLabel": "Guardar decisión"
+        }
+      },
+      "id": "f5ac2b41-2a19-5b05-adc1-1ca544dc6654",
+      "name": "Formulario del operador",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        300
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "demoBusesBasic01",
+          "name": "Formulario del operador (Basic Auth)"
+        }
+      },
+      "webhookId": "98c8e6a7-30e6-542c-92e5-123b2993fd0f"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT p.id, p.flota, json_agg(json_build_object('ruta', d.ruta_id, 'hora', d.hora, 'buses', d.buses_propuestos)) AS propuesta\nFROM planes p JOIN plan_detalle d ON d.plan_id = p.id\nWHERE p.id::text = $1 AND p.estado = 'pendiente'\nGROUP BY p.id;",
+        "options": {
+          "queryReplacement": "={{ [$json.plan_id.trim()] }}"
+        }
+      },
+      "id": "5828ed2c-5695-51d0-b3a4-8b709af01d99",
+      "name": "Leer plan pendiente",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "demoBusesPostgr1",
+          "name": "Postgres transporte"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Devuelve todos los problemas juntos, para corregirlos de una vez.\nconst form = $('Formulario del operador').first().json;\nconst plan = $input.first().json;\nconst salida = (errores, finales = [], corregido = false) =>\n  [{ json: { valido: errores.length === 0, errores, finales, corregido } }];\nif (!plan.id) return salida(['El plan no existe o ya fue decidido.']);\n\nconst buses = new Map(plan.propuesta.map((d) => [`${d.ruta} ${d.hora}`, d.buses]));\nconst errores = [];\nlet cambios = 0;\nif (form.decision === 'Corregir') {\n  const lineas = String(form.correcciones ?? '').split(/\\r?\\n/).map((l) => l.trim()).filter(Boolean);\n  if (!lineas.length) errores.push('Elegiste corregir, pero no escribiste correcciones.');\n  lineas.forEach((linea, i) => {\n    const m = /^(\\S+)\\s+(\\d{1,2})(?::00)?\\s+(\\d{1,3})$/.exec(linea);\n    const clave = m && `${m[1].toUpperCase()} ${Number(m[2])}`;\n    if (!m) errores.push(`Línea ${i + 1}: usa el formato ruta hora buses.`);\n    else if (!buses.has(clave)) errores.push(`Línea ${i + 1}: esa ruta u hora no está en el plan.`);\n    else if (Number(m[3]) < 1) errores.push(`Línea ${i + 1}: cada ruta necesita al menos un bus.`);\n    else { if (buses.get(clave) !== Number(m[3])) cambios++; buses.set(clave, Number(m[3])); }\n  });\n  if (!errores.length && !cambios) errores.push('Las correcciones son iguales a la propuesta.');\n}\nconst finales = [...buses].map(([clave, n]) => {\n  const corte = clave.lastIndexOf(' ');\n  return { ruta: clave.slice(0, corte), hora: Number(clave.slice(corte + 1)), buses: n };\n});\nconst total = {};\nfor (const f of finales) total[f.hora] = (total[f.hora] ?? 0) + f.buses;\nfor (const [h, n] of Object.entries(total)) if (n > plan.flota) errores.push(`A las ${h} h suman ${n} buses y hay ${plan.flota}.`);\nreturn salida(errores, finales, cambios > 0);"
+      },
+      "id": "fab7298f-e254-5063-b36b-b1eaf20eb4f7",
+      "name": "Validar decisión",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "0733419a-090a-5303-8c9d-a9c0e17e7b4a",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0f545072-817e-5e7c-ac01-c62dc89ea161",
+      "name": "¿Es válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Solo cambia planes pendientes: una segunda decisión no pisa la primera.\nWITH plan AS (\n  UPDATE planes SET estado = CASE WHEN $2::boolean THEN 'corregido' ELSE 'aprobado' END,\n         decidido_por = $3, comentario = NULLIF($4, ''), decidido_en = now()\n  WHERE id::text = $1 AND estado = 'pendiente'\n  RETURNING id\n),\ndetalle AS (\n  UPDATE plan_detalle d SET buses_finales = f.buses\n  FROM plan, jsonb_to_recordset($5::jsonb) AS f(ruta text, hora int, buses int)\n  WHERE d.plan_id = plan.id AND d.ruta_id = f.ruta AND d.hora = f.hora\n)\nSELECT id FROM plan;",
+        "options": {
+          "queryReplacement": "={{ [$('Leer plan pendiente').first().json.id, $json.corregido, $('Formulario del operador').first().json.operador, $('Formulario del operador').first().json.comentario ?? '', JSON.stringify($json.finales)] }}"
+        }
+      },
+      "id": "cdf866a5-0adb-5ab4-a650-4b1206635a5c",
+      "name": "Guardar decisión",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "demoBusesPostgr1",
+          "name": "Postgres transporte"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "53f1aaf7-ed96-5381-9564-61036137e256",
+              "leftValue": "={{ Boolean($json.id) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4022bce7-d072-5dad-a7b6-124a4a80e5c4",
+      "name": "¿Se guardó?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1080,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "Decisión guardada",
+        "completionMessage": "={{ $('Validar decisión').first().json.corregido ? 'El plan quedó corregido.' : 'El plan quedó aprobado como se propuso.' }} Ya puedes cerrar esta página.",
+        "options": {}
+      },
+      "id": "740578c4-7bf8-5216-8e57-472a834961c3",
+      "name": "Confirmar",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        1300,
+        140
+      ],
+      "webhookId": "62026b10-24ef-5f80-8603-3b9f598bb740"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "No se guardó",
+        "completionMessage": "Otra persona decidió este plan antes.",
+        "options": {}
+      },
+      "id": "0de96a10-861a-567f-955f-f3ecc381b670",
+      "name": "Ya decidido",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        1300,
+        300
+      ],
+      "webhookId": "4cd98ab6-afe1-5fb4-b74e-57b671f8325a"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "No se guardó",
+        "completionMessage": "={{ $json.errores.join(' ') }} Vuelve a abrir el enlace del aviso para corregirlo.",
+        "options": {}
+      },
+      "id": "95e7e319-10fc-5cc2-bce9-94b65dd6ddda",
+      "name": "Mostrar errores",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        880,
+        460
+      ],
+      "webhookId": "88ff3a87-6133-50b8-a4ba-934355ff9693"
+    }
+  ],
+  "connections": {
+    "Formulario del operador": {
+      "main": [
+        [
+          {
+            "node": "Leer plan pendiente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer plan pendiente": {
+      "main": [
+        [
+          {
+            "node": "Validar decisión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar decisión": {
+      "main": [
+        [
+          {
+            "node": "¿Es válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es válida?": {
+      "main": [
+        [
+          {
+            "node": "Guardar decisión",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mostrar errores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar decisión": {
+      "main": [
+        [
+          {
+            "node": "¿Se guardó?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Se guardó?": {
+      "main": [
+        [
+          {
+            "node": "Confirmar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ya decidido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Lima",
+    "errorWorkflow": "busesErrores0001"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}

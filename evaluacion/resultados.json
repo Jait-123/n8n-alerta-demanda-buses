@@ -1,0 +1,55 @@
+{
+  "validacion": {
+    "naive_semanal": {
+      "wape": 0.13626890160081592,
+      "sesgo": -0.005174011989935113
+    },
+    "media_4_semanas": {
+      "wape": 0.10727929349446068,
+      "sesgo": -0.012570378206309312
+    }
+  },
+  "prueba": {
+    "naive_semanal": {
+      "wape": 0.1302366215782956,
+      "sesgo": 0.005011805453750153
+    },
+    "media_4_semanas": {
+      "wape": 0.10320654240249624,
+      "sesgo": 0.011851638639887774
+    }
+  },
+  "cobertura_80": 0.806194544857049,
+  "cobertura_por_ruta": {
+    "R1": 0.8373315806769636,
+    "R2": 0.8310877423595137,
+    "R3": 0.796910943148209,
+    "R4": 0.7594479132435097
+  },
+  "reglas": {
+    "p50": {
+      "sobre_objetivo": 0.07582977325008215,
+      "lleno": 0.00903713440683536,
+      "bus_horas_dia": 238.1340782122905
+    },
+    "p80": {
+      "sobre_objetivo": 0.02177127834373973,
+      "lleno": 0.002464673020046007,
+      "bus_horas_dia": 255.2290502793296
+    },
+    "p90": {
+      "sobre_objetivo": 0.008708511337495893,
+      "lleno": 0.0010680249753532698,
+      "bus_horas_dia": 266.07262569832403
+    },
+    "real": {
+      "sobre_objetivo": 0.0,
+      "lleno": 0.0,
+      "bus_horas_dia": 236.10055865921788
+    }
+  },
+  "horas_que_decide_la_frecuencia_minima": 0.4712454814327966,
+  "dias_prueba": 180,
+  "dias_laborables": 128,
+  "dias_con_revision": 10
+}

@@ -1,0 +1,326 @@
+{
+  "id": "busesEvaluar0001",
+  "name": "Buses 3 · Comparar con lo real",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## ¿Se cumplió la predicción?\nCada mañana compara los planes cuya demanda real ya llegó. Avisa si en los últimos 14 días evaluados el rango deja fuera demasiados valores o el error crece: es la señal para recalibrar.",
+        "width": 1560,
+        "height": 560,
+        "color": 4
+      },
+      "id": "dc87e742-c01f-5ae6-9e4f-e092c1f087f3",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      },
+      "id": "7d6e5ba7-b372-5807-8a2f-e553f6a176f5",
+      "name": "Cada día a las 06:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "evaluar-planes",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "0c0f198e-4e9d-54d8-b80c-bdcf761fac31",
+      "name": "Pedir evaluación",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        420
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "demoBusesHeader1",
+          "name": "Webhook planificación (Header Auth)"
+        }
+      },
+      "webhookId": "3504608c-66d8-5486-b8a5-cd916fd02c0c"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bb2de239-2b32-5dc9-bbac-c67e7b85f64a",
+              "name": "coberturaMinima",
+              "value": 0.65,
+              "type": "number"
+            },
+            {
+              "id": "54e00867-aba4-5510-9fe6-b9b7023bb305",
+              "name": "errorMaximo",
+              "value": 0.18,
+              "type": "number"
+            },
+            {
+              "id": "ee598cc8-f12f-522f-a6ed-cfeb3a2a6c69",
+              "name": "diasMinimos",
+              "value": 7,
+              "type": "number"
+            },
+            {
+              "id": "96be8063-31ac-59f1-b0d2-c71a1ebbb2b3",
+              "name": "telegramChatId",
+              "value": "-1000000000000",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "dc01ef41-1e78-5160-a1db-b2b72119d6b2",
+      "name": "Configuración",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Solo planes con la demanda real completa y todavía sin evaluar.\nINSERT INTO evaluaciones (plan_id, wape, sesgo, cobertura, horas_saturadas)\nSELECT p.id,\n       round(sum(abs(r.pasajeros - d.prediccion)) / NULLIF(sum(r.pasajeros), 0), 4),\n       round(sum(d.prediccion - r.pasajeros) / NULLIF(sum(r.pasajeros), 0), 4),\n       round(avg((r.pasajeros BETWEEN d.inferior AND d.superior)::int), 4),\n       CASE WHEN count(d.buses_finales) = count(*) THEN\n         sum((r.pasajeros * t.tramo_critico > d.buses_finales * 60.0 / t.ciclo_min * t.capacidad)::int) END\nFROM planes p\nJOIN plan_detalle d ON d.plan_id = p.id\nJOIN rutas t ON t.id = d.ruta_id\nLEFT JOIN demanda r ON r.fecha = p.fecha AND r.ruta_id = d.ruta_id AND r.hora = d.hora\nWHERE NOT EXISTS (SELECT 1 FROM evaluaciones e WHERE e.plan_id = p.id)\nGROUP BY p.id\nHAVING count(r.pasajeros) = count(*) AND sum(r.pasajeros) > 0\nON CONFLICT (plan_id) DO NOTHING\nRETURNING plan_id;",
+        "options": {}
+      },
+      "id": "d50c7748-7a2e-5d92-ad19-7daaffe1960c",
+      "name": "Evaluar planes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        320
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "demoBusesPostgr1",
+          "name": "Postgres transporte"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Los festivos no cuentan: el rango no se calibró para ellos.\nSELECT count(*)::int AS dias, round(avg(wape), 4)::float AS wape, round(avg(cobertura), 4)::float AS cobertura\nFROM (SELECT e.wape, e.cobertura FROM evaluaciones e JOIN planes p ON p.id = e.plan_id\n      WHERE NOT 'festivo' = ANY (p.motivos) ORDER BY p.fecha DESC LIMIT 14) u;",
+        "options": {}
+      },
+      "id": "0b38f6bf-48ba-5657-9fdb-88d948e9cc47",
+      "name": "Resumir últimos 14 días",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        320
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "executeOnce": true,
+      "credentials": {
+        "postgres": {
+          "id": "demoBusesPostgr1",
+          "name": "Postgres transporte"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { nuevas: $('Evaluar planes').all().filter((i) => i.json.plan_id).length, dias: $json.dias, wape: $json.wape, cobertura: $json.cobertura } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "5957b4c4-9db6-55f7-847d-d04204383469",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        880,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "8712cd4d-eb83-5b28-8b9f-776189d05d9c",
+              "leftValue": "={{ $('Evaluar planes').first().json.plan_id !== undefined && $('Resumir últimos 14 días').first().json.dias >= $('Configuración').first().json.diasMinimos && ($('Resumir últimos 14 días').first().json.cobertura < $('Configuración').first().json.coberturaMinima || $('Resumir últimos 14 días').first().json.wape > $('Configuración').first().json.errorMaximo) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c57885b6-f855-599e-9d6a-dd27309397f0",
+      "name": "¿Empeoró?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Configuración').first().json.telegramChatId }}",
+        "text": "=📉 <b>Las predicciones empeoraron</b>\nÚltimos {{ $('Resumir últimos 14 días').first().json.dias }} días evaluados:\n• Error (WAPE): {{ ($('Resumir últimos 14 días').first().json.wape * 100).toFixed(1) }} %\n• Valores reales dentro del rango: {{ ($('Resumir últimos 14 días').first().json.cobertura * 100).toFixed(0) }} % (se espera cerca de 80 %)\nConviene revisar los datos y recalibrar.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "d6c0c6c9-490c-5b9a-a7d3-67ec96b927bb",
+      "name": "Avisar que hay que recalibrar",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "demoBusesTelegr1",
+          "name": "Telegram bot operaciones"
+        }
+      },
+      "webhookId": "051e97da-854a-56fd-8dbf-6492ab8dd4e4"
+    }
+  ],
+  "connections": {
+    "Cada día a las 06:00": {
+      "main": [
+        [
+          {
+            "node": "Configuración",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir evaluación": {
+      "main": [
+        [
+          {
+            "node": "Configuración",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuración": {
+      "main": [
+        [
+          {
+            "node": "Evaluar planes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluar planes": {
+      "main": [
+        [
+          {
+            "node": "Resumir últimos 14 días",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resumir últimos 14 días": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder": {
+      "main": [
+        [
+          {
+            "node": "¿Empeoró?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Empeoró?": {
+      "main": [
+        [
+          {
+            "node": "Avisar que hay que recalibrar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Lima",
+    "errorWorkflow": "busesErrores0001"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}
