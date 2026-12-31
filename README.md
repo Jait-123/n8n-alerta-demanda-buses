@@ -1,5 +1,7 @@
 # Alerta de demanda de pasajeros y buses
 
+[![Pruebas](https://github.com/Jait-123/n8n-alerta-demanda-buses/actions/workflows/pruebas.yml/badge.svg)](https://github.com/Jait-123/n8n-alerta-demanda-buses/actions/workflows/pruebas.yml)
+
 Cada tarde, este flujo de n8n predice cuántos pasajeros habrá al día siguiente por ruta y hora, y sugiere cuántos buses habilitar. Si la flota no alcanza, avisa a un operador, que aprueba o corrige el plan. Después compara lo predicho con lo que ocurrió.
 
 ![Flujo principal en n8n](docs/flujo-principal.png)
