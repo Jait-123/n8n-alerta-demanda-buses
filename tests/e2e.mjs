@@ -80,6 +80,7 @@ test('si la flota no alcanza, propone un reparto posible y espera la decisión',
   const propuesta = sql(`SELECT buses_propuestos AS b FROM plan_detalle WHERE plan_id = '${plan_id}' AND ruta_id = 'R1' AND hora = 7`)[0].b;
   await decidir(plan_id, 'Corregir', 'R1 7 12');          // supera la flota
   await decidir(plan_id, 'Corregir', 'R9 7 1\ncualquier'); // no existe
+  await decidir(plan_id, 'Aprobar la propuesta', 'R1 7 1'); // se contradice
   assert.equal(plan(plan_id).estado, 'pendiente');
   await decidir(plan_id, 'Corregir', `R1 7 ${propuesta - 1}`);
   assert.equal(plan(plan_id).estado, 'corregido');
